@@ -6,9 +6,11 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "npm run build && node serve.mjs",
-    "check": "node --check public/app.js && node --check public/preflight.js && node --check build.mjs && node --check serve.mjs && node --check public/engine.js && node --check public/benchmark.js && node --test"
+    "check": "node --check public/app.js && node --check public/engine.js && node --check public/inference.js && node --check public/audio-worklet.js && node --check build.mjs && node --check serve.mjs && node --test",
+    "preview": "cf previews deploy ./dist",
+    "deploy": "cf deploy ./dist"
   },
-  "dependencies": {
-    "@moonshine-ai/moonshine-wasm": "0.1.6"
+  "devDependencies": {
+    "cf": "1.0.0-rc.9"
   }
 }
