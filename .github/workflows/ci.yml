@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -18,3 +21,8 @@ jobs:
       - run: npm run build
       - run: npm run deploy -- --dry-run
       - run: node scripts/check-models.mjs
+      - name: Smoke-test native Cloudflare preview
+        if: github.event.pull_request.number == 2 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/issue-1-benchmark-foundation'
+        env:
+          VOXFUSE_TEST_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-preview.mjs https://feat-issue-1-benchmark-foundation-voxfuse.schult.workers.dev "$VOXFUSE_TEST_SHA"

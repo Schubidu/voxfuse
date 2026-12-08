@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {withoutDynamicExecution} from './scripts/wasm-glue.mjs';
 
 const asset = 'https://github.com/moonshine-ai/moonshine/releases/download/v0.1.6/moonshine-voice-wasm.tar.gz';
 const sha256 = '47a8b94f0b10f9b0687491d86e4606a3cd2b332e566766774f8eb0f984d0ed42';
@@ -20,6 +21,8 @@ try {
   for (const name of await readdir(join(temp, 'dist'))) {
     if (/^[\w-]+\.(?:m?js|wasm)$/.test(name)) await cp(join(temp, 'dist', name), join(runtime, name));
   }
+  const glue = join(runtime, 'moonshine.mjs');
+  await writeFile(glue, withoutDynamicExecution(await readFile(glue, 'utf8')));
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
   const runtimeBytes = (await stat(join(runtime, 'moonshine.mjs'))).size + (await stat(join(runtime, 'moonshine.wasm'))).size;
   await writeFile('dist/build.json', JSON.stringify({revision, runtimeBytes}));

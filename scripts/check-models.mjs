@@ -42,4 +42,8 @@ for (const language of ['de', 'en']) {
     }
   }
   console.log(JSON.stringify({language, payloadBytes, encodedBytes, nodeRssBytes: process.memoryUsage.rss()}));
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const {appendFile} = await import("node:fs/promises");
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, `- ${language.toUpperCase()} — ${payloadBytes} decoded model bytes, ${encodedBytes ?? "unknown"} encoded bytes from Content-Length.\n`);
+  }
 }
