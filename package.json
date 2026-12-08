@@ -1,0 +1,14 @@
+{
+  "name": "voxfuse",
+  "version": "0.0.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "npm run build && node serve.mjs",
+    "check": "node --check public/app.js && node --check public/preflight.js && node --check build.mjs && node --check serve.mjs && node --check public/engine.js && node --check public/benchmark.js && node --test"
+  },
+  "dependencies": {
+    "@moonshine-ai/moonshine-wasm": "0.1.6"
+  }
+}
