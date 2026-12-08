@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
-const [url, revision] = process.argv.slice(2);
+process.on('uncaughtExceptionMonitor', error => console.error('::error::' + error.message));
+const [url, revision, customUrl] = process.argv.slice(2);
 const origin = new URL(url).origin;
 async function until(check, timeout, message) {
   const end = Date.now() + timeout;
@@ -27,6 +28,17 @@ await until(async () => {
   }
 }, 240_000, 'Native preview did not publish the tested revision');
 
+if (customUrl) {
+  try {
+    const response = await fetch(new URL('/build.json', customUrl), {signal: AbortSignal.timeout(10_000)});
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).revision, revision);
+    console.log('::notice::Custom-domain preview responded with the exact revision.');
+  } catch (error) {
+    console.log('::warning::Custom-domain preview: ' + error.message);
+  }
+}
+
 for (const file of ['moonshine.mjs', 'moonshine.wasm']) {
   await new Promise((resolve, reject) => {
     get(origin + '/runtime/' + file, {headers: {'Accept-Encoding': 'br, gzip'}}, response => {
@@ -38,7 +50,7 @@ for (const file of ['moonshine.mjs', 'moonshine.wasm']) {
       response.on('data', chunk => bytes += chunk.length);
       response.on('error', reject);
       response.on('end', () => {
-        console.log(file, bytes, 'transferred bytes', response.headers['content-encoding'] ?? 'identity');
+        console.log(`::notice::${file} ${bytes} encoded body bytes (${response.headers['content-encoding'] ?? 'identity'})`);
         resolve();
       });
     }).on('error', reject);
@@ -85,7 +97,7 @@ try {
     });
   }
   async function js(expression) {
-    const evaluation = await call('Runtime.evaluate', {expression, returnByValue: true});
+    const evaluation = await call('Runtime.evaluate', {expression, returnByValue: true, userGesture: true});
     if (evaluation.exceptionDetails) throw Error(evaluation.exceptionDetails.text);
     return evaluation.result.value;
   }

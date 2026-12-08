@@ -25,4 +25,4 @@ jobs:
         if: github.event.pull_request.number == 2 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/issue-1-benchmark-foundation'
         env:
           VOXFUSE_TEST_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/check-preview.mjs https://feat-issue-1-benchmark-foundation-voxfuse.schult.workers.dev "$VOXFUSE_TEST_SHA"
+        run: node scripts/check-preview.mjs https://feat-issue-1-benchmark-foundation-voxfuse.schult.workers.dev "$VOXFUSE_TEST_SHA" https://feat-issue-1-benchmark-foundation.voxfuse.schult.dev
