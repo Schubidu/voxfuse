@@ -1,5 +1,9 @@
 // Explicit integration check for CI or a developer. Downloads both models.
 import assert from 'node:assert/strict';
+import {get} from 'node:https';
+import {Readable, Transform, compose} from 'node:stream';
+import {createBrotliDecompress, createGunzip} from 'node:zlib';
+import {appendFile} from 'node:fs/promises';
 import {loadMoonshineModule} from '../dist/runtime/module.js';
 import {ModelArch} from '../dist/runtime/enums.js';
 import {Transcriber} from '../dist/runtime/transcriber.js';
@@ -7,20 +11,44 @@ import {modelBudget, modelFiles, readModelFile} from '../public/model.js';
 
 const origin = 'https://voxfuse.schult.dev';
 const module = await loadMoonshineModule();
+
+async function measureFile(url, size) {
+  const response = await new Promise((resolve, reject) => {
+    get(url, {headers: {origin, 'Accept-Encoding': 'br, gzip'}, signal: AbortSignal.timeout(60_000)}, resolve)
+      .on('error', reject);
+  });
+  assert.equal(response.statusCode, 200, url);
+  assert.ok(['*', origin].includes(response.headers['access-control-allow-origin']), 'CDN CORS: ' + url);
+
+  let encodedBytes = 0;
+  const count = new Transform({
+    transform(chunk, encoding, callback) {
+      encodedBytes += chunk.length;
+      callback(null, chunk);
+    },
+  });
+  const encoding = response.headers['content-encoding'] ?? 'identity';
+  const pipeline = [response, count];
+  if (encoding === 'br') pipeline.push(createBrotliDecompress());
+  else if (encoding === 'gzip') pipeline.push(createGunzip());
+  else assert.equal(encoding, 'identity', url);
+  const bytes = await readModelFile(new Response(Readable.toWeb(compose(...pipeline))), size);
+  return {bytes, encodedBytes, encoding};
+}
+
 for (const language of ['de', 'en']) {
   const {files, bytes} = modelFiles(JSON.parse(module.sttDependencies(language, String(ModelArch.TinyStreaming), false)));
   assert.ok(bytes <= modelBudget);
   const model = new Map();
   let payloadBytes = 0;
   let encodedBytes = 0;
+  const encodings = new Set();
   for (const {name, url, size} of files) {
-    const response = await fetch(url, {headers: {origin}, redirect: 'error', signal: AbortSignal.timeout(60_000)});
-    assert.ok(['*', origin].includes(response.headers.get('access-control-allow-origin')), 'CDN CORS: ' + url);
-    const length = response.headers.get('content-length');
-    encodedBytes = encodedBytes === null || length === null ? null : encodedBytes + Number(length);
-    const data = await readModelFile(response, size);
-    payloadBytes += data.byteLength;
-    model.set(name, data);
+    const measured = await measureFile(url, size);
+    payloadBytes += measured.bytes.byteLength;
+    encodedBytes += measured.encodedBytes;
+    encodings.add(measured.encoding);
+    model.set(name, measured.bytes);
   }
   for (const terms of language === 'de' ? ['', 'Pull Request,Review'] : ['']) {
     const transcriber = await Transcriber.load({module, files: model, modelArch: ModelArch.TinyStreaming,
@@ -41,9 +69,8 @@ for (const language of ['de', 'en']) {
       transcriber.close();
     }
   }
-  console.log("::notice::" + JSON.stringify({language, payloadBytes, encodedBytes, nodeRssBytes: process.memoryUsage.rss()}));
+  console.log("::notice::" + JSON.stringify({language, payloadBytes, encodedBytes, encodings: [...encodings], nodeRssBytes: process.memoryUsage.rss()}));
   if (process.env.GITHUB_STEP_SUMMARY) {
-    const {appendFile} = await import("node:fs/promises");
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, `- ${language.toUpperCase()} — ${payloadBytes} decoded model bytes, ${encodedBytes ?? "unknown"} encoded bytes from Content-Length.\n`);
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, `- ${language.toUpperCase()} — ${payloadBytes} decoded model bytes, ${encodedBytes} encoded response-body bytes.\n`);
   }
 }
