@@ -139,5 +139,5 @@ try {
   socket?.close();
   chrome.kill();
   await exited;
-  await rm(directory, {force: true, recursive: true});
+  await rm(directory, {force: true, recursive: true, maxRetries: 8, retryDelay: 200});
 }
