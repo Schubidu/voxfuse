@@ -40,7 +40,7 @@ async function command(type, data) {
       if (!['de', 'en'].includes(data.language)) throw Error('Unbekannte Modellsprache.');
       module = await loadMoonshineModule();
       manifest = modelFiles(JSON.parse(module.sttDependencies(data.language, String(ModelArch.TinyStreaming), false)));
-      return manifest.bytes;
+      return {bytes: manifest.bytes, model: manifest.model};
     case 'load': {
       const {model, networkBytes} = await download();
       transcriber = await Transcriber.load({module, files: model, modelArch: ModelArch.TinyStreaming,

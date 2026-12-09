@@ -5,7 +5,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {withoutDynamicExecution} from './scripts/wasm-glue.mjs';
 
-const asset = 'https://github.com/moonshine-ai/moonshine/releases/download/v0.1.6/moonshine-voice-wasm.tar.gz';
+const engineVersion = '0.1.6';
+const asset = `https://github.com/moonshine-ai/moonshine/releases/download/v${engineVersion}/moonshine-voice-wasm.tar.gz`;
 const sha256 = '47a8b94f0b10f9b0687491d86e4606a3cd2b332e566766774f8eb0f984d0ed42';
 const temp = await mkdtemp(join(tmpdir(), 'voxfuse-'));
 try {
@@ -25,7 +26,7 @@ try {
   await writeFile(glue, withoutDynamicExecution(await readFile(glue, 'utf8')));
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
   const runtimeBytes = (await stat(join(runtime, 'moonshine.mjs'))).size + (await stat(join(runtime, 'moonshine.wasm'))).size;
-  await writeFile('dist/build.json', JSON.stringify({revision, runtimeBytes}));
+  await writeFile('dist/build.json', JSON.stringify({revision, runtimeBytes, engine: {name: 'Moonshine WASM', version: engineVersion, archiveSha256: sha256}}));
 } finally {
   await rm(temp, {recursive: true, force: true});
 }

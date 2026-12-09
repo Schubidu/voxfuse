@@ -8,7 +8,10 @@ export function modelFiles(manifest) {
     new URL(file.url).origin !== 'https://download.moonshine.ai' ||
     !/^\/model\/tiny-streaming-(de|en)\/quantized_\d{2}_\d{2}_\d{2}\/[\w.-]+$/.test(new URL(file.url).pathname)
   )) throw Error('Ungültiges Modellmanifest.');
-  return {files, bytes: files.reduce((total, file) => total + file.size, 0)};
+  const directories = new Set(files.map(file => new URL('.', file.url).pathname));
+  if (directories.size !== 1) throw Error('Uneinheitliche Modellversion.');
+  const [, , id, version] = directories.values().next().value.split('/');
+  return {files, bytes: files.reduce((total, file) => total + file.size, 0), model: {id, version}};
 }
 
 export async function readModelFile(response, size) {

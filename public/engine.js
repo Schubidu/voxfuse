@@ -1,7 +1,10 @@
+import {playClip} from './measurement.js';
+
 // One dedicated worker owns WASM, model and stream for the selected profile.
 export function moonshine(callbacks) {
   const worker = new Worker(new URL('./inference.js', import.meta.url), {type: 'module'});
   const pending = new Map();
+  const lifetime = new AbortController();
   let nextId = 0, closed = false, queued = 0;
   let context, media, source, capture, flush;
 
@@ -19,6 +22,7 @@ export function moonshine(callbacks) {
   function close() {
     if (closed) return;
     closed = true;
+    lifetime.abort();
     releaseAudio();
     worker.terminate();
     for (const {finish} of pending.values()) finish(new Error('Worker beendet.'));
@@ -32,6 +36,7 @@ export function moonshine(callbacks) {
   worker.onerror = event => fail(new Error(event.message || 'Inferenz-Worker fehlgeschlagen.'));
   worker.onmessageerror = () => fail(new Error('Ungültige Worker-Nachricht.'));
   worker.onmessage = ({data}) => {
+    if (closed) return;
     if (data.type === 'ingested') {
       queued--;
     } else if (data.type === 'reply' || data.type === 'error') {
@@ -63,6 +68,39 @@ export function moonshine(callbacks) {
     });
   }
 
+  function sendAudio(samples, sampleRate) {
+    if (queued >= 60) throw Error('Inferenz kommt mit der Aufnahme nicht mit.');
+    callbacks.audio(samples, sampleRate);
+    queued++;
+    worker.postMessage({type: 'audio', samples, sampleRate}, [samples.buffer]);
+  }
+
+  async function replay(clip) {
+    await request('start');
+    queued = 0;
+    callbacks.captureReady();
+    await playClip(clip, {
+      now: () => performance.now(),
+      async wait(ms, signal) {
+        signal.throwIfAborted();
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            signal.removeEventListener('abort', abort);
+            resolve();
+          }, ms);
+          function abort() {
+            clearTimeout(timer);
+            reject(signal.reason);
+          }
+          signal.addEventListener('abort', abort, {once: true});
+        });
+      },
+      send: sendAudio,
+      signal: lifetime.signal,
+    });
+    await request('stop');
+  }
+
   async function start() {
     // Resume inside the click handler, before camera/mic permissions or worker RPCs.
     const audio = new AudioContext();
@@ -81,8 +119,6 @@ export function moonshine(callbacks) {
       }
       await resumed;
       await audio.audioWorklet.addModule(new URL('./audio-worklet.js', import.meta.url));
-      await request('start');
-      queued = 0;
       source = audio.createMediaStreamSource(media);
       capture = new AudioWorkletNode(audio, 'voxfuse-capture', {
         channelCount: 1, channelCountMode: 'explicit',
@@ -90,10 +126,16 @@ export function moonshine(callbacks) {
       capture.onprocessorerror = () => fail(new Error('AudioWorklet fehlgeschlagen.'));
       capture.port.onmessage = ({data: samples}) => {
         if (!samples) return flush?.();
-        if (queued >= 60) return fail(new Error('Inferenz kommt mit der Aufnahme nicht mit.'));
-        queued++;
-        worker.postMessage({type: 'audio', samples, sampleRate: audio.sampleRate}, [samples.buffer]);
+        try {
+          sendAudio(samples, audio.sampleRate);
+        } catch (error) {
+          fail(error);
+        }
       };
+      callbacks.microphoneReady();
+      await request('start');
+      queued = 0;
+      callbacks.captureReady();
       source.connect(capture).connect(audio.destination);
     } catch (error) {
       close();
@@ -121,6 +163,6 @@ export function moonshine(callbacks) {
   return {
     inspect: language => request('inspect', {language}, 60_000),
     load: terms => request('load', {terms}, 180_000),
-    start, stop, close,
+    start, stop, replay, close,
   };
 }

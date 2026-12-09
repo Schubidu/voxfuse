@@ -97,7 +97,7 @@ try {
     });
   }
   async function js(expression) {
-    const evaluation = await call('Runtime.evaluate', {expression, returnByValue: true, userGesture: true});
+    const evaluation = await call('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true, userGesture: true});
     if (evaluation.exceptionDetails) throw Error(evaluation.exceptionDetails.text);
     return evaluation.result.value;
   }
@@ -117,7 +117,7 @@ try {
   assert.equal(await js('document.documentElement.scrollWidth'), 390);
   assert.equal(await js('document.getElementById("load").disabled'), true);
 
-  for (const [profile, test] of [['de', 'de'], ['jargon', 'switch'], ['en', 'en']]) {
+  for (const [profile, test] of [['de', 'de'], ['jargon', 'de'], ['en', 'free']]) {
     await js(`document.getElementById("profile").value='${profile}'; document.getElementById("profile").onchange(); document.getElementById("scenario").value='${test}'; document.getElementById("scenario").onchange();`);
     await click('check');
     await enabled('load', 50_000);
@@ -125,16 +125,61 @@ try {
     await enabled('record', 150_000);
     const loaded = await status();
     if (profile === 'jargon') assert.match(loaded, /Netzwerk: 0\.00 MB/);
-    await click('record');
-    await enabled('record', 20_000);
-    assert.match(await status(), /Aufnahme läuft/);
-    await delay(1200);
-    await click('record');
+    if (profile === 'de') {
+      await click('keepAudio');
+      await click('record');
+      await enabled('record', 20_000);
+      assert.match(await status(), /Aufnahme läuft/);
+      await delay(1200);
+      await click('record');
+    } else {
+      await enabled('replay', 10_000);
+      await click('replay');
+    }
     await enabled('save', 20_000);
     await click('save');
     console.log(profile, loaded, await status());
   }
   assert.equal(await js('document.querySelectorAll("#results tr").length'), 3);
+  const exported = await js(`(async () => {
+    const makeUrl = URL.createObjectURL;
+    const anchorClick = HTMLAnchorElement.prototype.click;
+    let blob;
+    try {
+      URL.createObjectURL = value => { blob = value; return makeUrl.call(URL, value); };
+      HTMLAnchorElement.prototype.click = () => {};
+      document.getElementById('export').click();
+    } finally {
+      URL.createObjectURL = makeUrl;
+      HTMLAnchorElement.prototype.click = anchorClick;
+    }
+    const json = new TextDecoder('utf-8', {fatal: true}).decode(await blob.arrayBuffer());
+    return {type: blob.type, ...JSON.parse(json)};
+  })()`);
+  assert.equal(exported.type, 'application/json;charset=utf-8');
+  assert.equal(exported.schema, 3);
+  const [live, replay, free] = exported.results;
+  assert.equal(live.reference, 'Die Anwendung läuft vollständig lokal auf meinem Endgerät.');
+  assert.equal(live.source, 'microphone');
+  assert.ok(live.timings.microphoneInitMs >= 0);
+  assert.ok(live.audioId);
+  for (const result of [replay, free]) {
+    assert.equal(result.source, 'replay');
+    assert.equal(result.audioId, live.audioId);
+    assert.equal(result.timings.sampleCount, live.timings.sampleCount);
+    assert.equal(result.timings.sampleRate, live.timings.sampleRate);
+    assert.equal(result.timings.microphoneInitMs, null);
+    assert.equal(result.engine.version, '0.1.6');
+    assert.equal(result.buildRevision, revision);
+    assert.equal('chunks' in result, false);
+  }
+  assert.deepEqual(replay.model, live.model);
+  assert.equal(free.model.id, 'tiny-streaming-en');
+  assert.ok(free.model.version);
+  assert.equal('reference' in free, false);
+  assert.equal('wer' in free, false);
+  await click('dropAudio');
+  assert.equal(await js('document.getElementById("replay").disabled'), true);
 } finally {
   socket?.close();
   chrome.kill();
