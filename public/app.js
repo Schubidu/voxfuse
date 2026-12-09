@@ -4,6 +4,8 @@ import {clipRecorder, createMeasurement} from './measurement.js';
 import {resultsBlob} from './export.js';
 import {modelBudget} from './model.js';
 
+// Replaced by the build so the running app and exported provenance use the same revision.
+const build = /* build metadata */ null;
 const $ = id => document.getElementById(id);
 const {check, load, record, copy, profile, scenario, save, reset, progress} =
   Object.fromEntries(['check', 'load', 'record', 'copy', 'profile', 'scenario', 'save', 'reset', 'progress']
@@ -11,8 +13,7 @@ const {check, load, record, copy, profile, scenario, save, reset, progress} =
 const mb = bytes => (bytes / 1e6).toFixed(2) + ' MB';
 const lines = new Map();
 const results = [];
-let engine, bytes, runtimeBytes, networkBytes, loadMs, run, clip;
-let engineIdentity, modelIdentity, buildRevision;
+let engine, bytes, networkBytes, loadMs, run, clip, modelIdentity;
 let phase = 'idle';
 
 function state(message) {
@@ -108,8 +109,8 @@ $('dropAudio').onclick = () => {
 function beginRun(source, audioId = null, recorder = null) {
   clearRun();
   run = {profile: profile.value, caseId: scenario.value, source, audioId, recorder,
-    bytes, networkBytes, runtimeBytes, loadMs, engine: engineIdentity, model: modelIdentity,
-    buildRevision, measurement: createMeasurement(performance.now())};
+    bytes, networkBytes, runtimeBytes: build.runtimeBytes, loadMs, engine: build.engine, model: modelIdentity,
+    buildRevision: build.revision, measurement: createMeasurement(performance.now())};
 }
 
 function completeRun() {
@@ -141,11 +142,6 @@ check.onclick = async () => {
         !globalThis.WebAssembly || !globalThis.AudioWorkletNode || !crossOriginIsolated) {
       throw Error('HTTPS/localhost, Mikrofon, AudioWorklet und isoliertes WASM sind erforderlich.');
     }
-    const build = await fetch('./build.json').then(response => response.json());
-    if (phase !== 'checking') return;
-    runtimeBytes = build.runtimeBytes;
-    engineIdentity = build.engine;
-    buildRevision = build.revision;
     current = engine = moonshine({
       progress: ({loaded, bytes: total}) => {
         progress.value = loaded / total;
@@ -177,7 +173,7 @@ check.onclick = async () => {
     if (engine !== current) return;
     bytes = inspected.bytes;
     modelIdentity = inspected.model;
-    $('details').textContent = 'WASM-Runtime ' + mb(runtimeBytes) + ' · Modell ' + mb(bytes) + ' (Budget 50 MB).';
+    $('details').textContent = 'WASM-Runtime ' + mb(build.runtimeBytes) + ' · Modell ' + mb(bytes) + ' (Budget 50 MB).';
     if (bytes > modelBudget) throw Error('Modell überschreitet das 50-MB-Budget.');
     state('Runtime bereit. Modell laden erlaubt den Download vom Moonshine-CDN.');
     controls('checked');

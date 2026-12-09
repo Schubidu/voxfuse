@@ -19,24 +19,22 @@ async function until(check, timeout, message) {
   throw Error(message);
 }
 
-await until(async () => {
-  try {
-    const response = await fetch(origin + '/build.json', {signal: AbortSignal.timeout(5000)});
-    return response.ok && (await response.json()).revision === revision;
-  } catch {
-    return false;
-  }
-}, 240_000, 'Native preview did not publish the tested revision');
-
+async function waitForRevision(baseUrl, timeout) {
+  await until(async () => {
+    try {
+      const response = await fetch(new URL('/build.json', baseUrl), {
+        cache: 'no-store', signal: AbortSignal.timeout(5000),
+      });
+      return response.ok && (await response.json()).revision === revision;
+    } catch {
+      return false;
+    }
+  }, timeout, baseUrl + ' did not publish the tested revision');
+}
+await waitForRevision(origin, 240_000);
 if (customUrl) {
-  try {
-    const response = await fetch(new URL('/build.json', customUrl), {signal: AbortSignal.timeout(10_000)});
-    assert.equal(response.status, 200);
-    assert.equal((await response.json()).revision, revision);
-    console.log('::notice::Custom-domain preview responded with the exact revision.');
-  } catch (error) {
-    console.log('::warning::Custom-domain preview: ' + error.message);
-  }
+  await waitForRevision(customUrl, 60_000);
+  console.log('::notice::Custom-domain preview responded with the exact revision.');
 }
 
 for (const file of ['moonshine.mjs', 'moonshine.wasm']) {
@@ -161,7 +159,8 @@ try {
   const [live, replay, free] = exported.results;
   assert.equal(live.reference, 'Die Anwendung läuft vollständig lokal auf meinem Endgerät.');
   assert.equal(live.source, 'microphone');
-  assert.ok(live.timings.microphoneInitMs >= 0);
+  assert.ok(Number.isFinite(live.timings.microphoneInitMs));
+  assert.ok(live.timings.sampleCount > 0);
   assert.ok(live.audioId);
   for (const result of [replay, free]) {
     assert.equal(result.source, 'replay');
@@ -169,7 +168,7 @@ try {
     assert.equal(result.timings.sampleCount, live.timings.sampleCount);
     assert.equal(result.timings.sampleRate, live.timings.sampleRate);
     assert.equal(result.timings.microphoneInitMs, null);
-    assert.equal(result.engine.version, '0.1.6');
+    assert.equal(result.engine?.version, '0.1.6', 'export must include the installed engine version');
     assert.equal(result.buildRevision, revision);
     assert.equal('chunks' in result, false);
   }

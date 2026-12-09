@@ -26,7 +26,13 @@ try {
   await writeFile(glue, withoutDynamicExecution(await readFile(glue, 'utf8')));
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
   const runtimeBytes = (await stat(join(runtime, 'moonshine.mjs'))).size + (await stat(join(runtime, 'moonshine.wasm'))).size;
-  await writeFile('dist/build.json', JSON.stringify({revision, runtimeBytes, engine: {name: 'Moonshine WASM', version: engineVersion, archiveSha256: sha256}}));
+  const engine = {name: 'Moonshine WASM', version: engineVersion, archiveSha256: sha256};
+  const metadata = JSON.stringify({revision, runtimeBytes, engine});
+  await writeFile('dist/build.json', metadata);
+  const app = await readFile('dist/app.js', 'utf8');
+  const marker = '/* build metadata */ null';
+  if (!app.includes(marker)) throw Error('App build metadata marker missing');
+  await writeFile('dist/app.js', app.replace(marker, metadata));
 } finally {
   await rm(temp, {recursive: true, force: true});
 }
