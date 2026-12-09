@@ -1,0 +1,16 @@
+{
+  "name": "voxfuse",
+  "version": "0.0.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "npm run build && node serve.mjs",
+    "check": "node --check public/app.js && node --check public/engine.js && node --check public/inference.js && node --check public/audio-worklet.js && node --check build.mjs && node --check serve.mjs && node --test",
+    "preview": "cf previews deploy ./dist",
+    "deploy": "cf deploy ./dist"
+  },
+  "devDependencies": {
+    "cf": "1.0.0-rc.9"
+  }
+}
